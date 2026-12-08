@@ -137,13 +137,11 @@ final class SelectProfileViewController: UITableViewController {
 
     static func isProfileCompatible(_ profile: ALTProvisioningProfile, for installedApp: InstalledApp) -> Bool {
         guard profile.expirationDate > Date() else { return false }
-        let profileID = profile.bundleIdentifier
         let appID = installedApp.bundleIdentifier
         let resignedID = installedApp.resignedBundleIdentifier
 
-        let isWildcard = profileID == "*" || profileID.hasSuffix(".*") || profileID.hasSuffix("*")
-        let isExactMatch = (profileID.lowercased() == appID.lowercased()) || (profileID.lowercased() == resignedID.lowercased())
-        guard isWildcard || isExactMatch else { return false }
+        let isMatch = profile.matches(bundleIdentifier: appID) || profile.matches(bundleIdentifier: resignedID)
+        guard isMatch else { return false }
 
         return ProfileManager.shared.getMatchingCertificate(for: profile) != nil
     }

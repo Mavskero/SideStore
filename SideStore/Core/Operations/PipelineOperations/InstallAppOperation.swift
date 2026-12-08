@@ -226,7 +226,11 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
             #keyPath(InstalledApp.resignedBundleIdentifier), resignedAppBundle.bundleIdentifier
         )
         let customCertSerial = self.context.overrideSigningCertificate?.serialNumber
-        let installedApp = try InstalledApp.first(
+        let existingInContext = self.context.installedApp.flatMap {
+            backgroundContext.object(with: $0.objectID) as? InstalledApp
+        }
+        let installedApp = try existingInContext
+                            ?? InstalledApp.first(
                                 satisfying: predicate,
                                 in: backgroundContext
                             ) ?? InstalledApp(

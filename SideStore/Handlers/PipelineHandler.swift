@@ -580,7 +580,8 @@ final class PipelineHandler: PipelineExecutionHandler,
             for profile in allProfiles {
                 let isReady = ProfileManager.shared.isProfileReadyToSign(profile)
                 let certInfo = isReady ? "✓ Ready" : (profile.expirationDate < Date() ? "Expired" : "No Key")
-                let profileTitle = "\(profile.name) (\(certInfo), exp: \(formatter.string(from: profile.expirationDate)))"
+                let idInfo = profile.isWildcard ? "Wildcard \(profile.bundleIdentifier)" : profile.bundleIdentifier
+                let profileTitle = "\(profile.name) [\(idInfo)] (\(certInfo), exp: \(formatter.string(from: profile.expirationDate)))"
 
                 alert.addAction(UIAlertAction(title: profileTitle, style: .default) { _ in
                     continuation.resume(returning: .profile(profile))

@@ -19,11 +19,20 @@ final class PrepareAppExtensionBundleIDsOperation: BasePipelineOperation<Install
         try await super.executePreconditionCheck(parentProgress: parentProgress)
         
         if self.context.useMainProfile {
-            if let appBundle = self.context.targetAppBundle, let profile = self.context.provisioningProfiles?[self.context.bundleIdentifier] {
+            let targetParentID = self.context.targetBundleIdentifier
+            if let appBundle = self.context.targetAppBundle,
+               let profile = self.context.provisioningProfiles?[targetParentID]
+                ?? self.context.provisioningProfiles?[self.context.bundleIdentifier]
+                ?? self.context.provisioningProfiles?.values.first {
+                let resolvedParentID = profile.resolvedBundleIdentifier(for: targetParentID)
                 var appexBundleIds: [String: String] = [:]
                 for appex in appBundle.appExtensions {
-                    appexBundleIds[appex.bundleIdentifier] = appex.bundleIdentifier
-                        .replacingOccurrences(of: appBundle.bundleIdentifier, with: profile.bundleIdentifier)
+                    let lookupKey = appex.bundleIdentifier
+                        .replacingOccurrences(of: appBundle.bundleIdentifier, with: targetParentID)
+                    let resolvedExtID = appex.bundleIdentifier
+                        .replacingOccurrences(of: appBundle.bundleIdentifier, with: resolvedParentID)
+                    appexBundleIds[lookupKey] = resolvedExtID
+                    appexBundleIds[appex.bundleIdentifier] = resolvedExtID
                 }
                 self.context.appexBundleIds = appexBundleIds
             }

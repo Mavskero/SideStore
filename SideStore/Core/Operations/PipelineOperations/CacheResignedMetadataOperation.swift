@@ -47,11 +47,13 @@ final class CacheResignedMetadataOperation: BasePipelineOperation<InstallAppOper
         let profilesDirectory = app.directoryURL.appendingPathComponent("ProvisioningProfiles")
         try FileManager.default.createDirectory(at: profilesDirectory, withIntermediateDirectories: true, attributes: nil)
         
-        let validProfileIDs = Set(profiles.values.map { $0.bundleIdentifier })
+        let validProfileIDs = Set(profiles.map { (bundleID, profile) in
+            profile.resolvedBundleIdentifier(for: bundleID)
+        })
         cleanupStaleFiles(in: profilesDirectory, matchingExtension: "mobileprovision", validIDs: validProfileIDs, description: "profile")
         
-        for (_, profile) in profiles {
-            let targetID = profile.bundleIdentifier
+        for (bundleID, profile) in profiles {
+            let targetID = profile.resolvedBundleIdentifier(for: bundleID)
             let fileURL = profilesDirectory.appendingPathComponent("\(targetID).mobileprovision")
             try profile.data.write(to: fileURL, options: .atomic)
             debugLog("[CacheResignedMetadataOperation] Cached provisioning profile for \(targetID) to \(fileURL.path)")
@@ -83,13 +85,20 @@ final class CacheResignedMetadataOperation: BasePipelineOperation<InstallAppOper
         let entitlementsDirectory = app.directoryURL.appendingPathComponent("Entitlements")
         try FileManager.default.createDirectory(at: entitlementsDirectory, withIntermediateDirectories: true, attributes: nil)
         
-        let validEntitlementIDs = Set(profiles.values.map { $0.bundleIdentifier })
+        let validEntitlementIDs = Set(profiles.map { (bundleID, profile) in
+            profile.resolvedBundleIdentifier(for: bundleID)
+        })
         cleanupStaleFiles(in: entitlementsDirectory, matchingExtension: "plist", validIDs: validEntitlementIDs, description: "Entitlements")
         
-        for (_, profile) in profiles {
-            let resignedID = profile.bundleIdentifier
+        for (bundleID, profile) in profiles {
+            let resignedID = profile.resolvedBundleIdentifier(for: bundleID)
             let fileURL = entitlementsDirectory.appendingPathComponent("\(resignedID).plist")
-            let entitlements = self.context.customEntitlementsByBundleID[resignedID] ?? profile.entitlements
+            var entitlements = self.context.customEntitlementsByBundleID[resignedID]
+                ?? self.context.customEntitlementsByBundleID[bundleID]
+                ?? profile.entitlements
+            if let appID = entitlements["application-identifier"] as? String, appID.contains("*") {
+                entitlements["application-identifier"] = "\(profile.applicationIdentifierPrefix).\(resignedID)"
+            }
             
             if let plistData = try? PropertyListSerialization.data(fromPropertyList: entitlements, format: .xml, options: 0) {
                 try? plistData.write(to: fileURL, options: .atomic)

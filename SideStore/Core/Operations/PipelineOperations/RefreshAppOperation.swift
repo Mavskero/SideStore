@@ -81,7 +81,10 @@ final class RefreshAppOperation: BasePipelineOperation<InstallAppOperationContex
         }
 
         for installedExtension in installedApp.appExtensions {
-            guard let provisioningProfile = profiles[installedExtension.bundleIdentifier] else { continue }
+            guard let provisioningProfile = profiles[installedExtension.bundleIdentifier]
+                    ?? profiles[installedExtension.resignedBundleIdentifier]
+                    ?? profiles.values.first(where: { $0.isWildcard && $0.matches(bundleIdentifier: installedExtension.resignedBundleIdentifier) })
+            else { continue }
             installedExtension.update(provisioningProfile: provisioningProfile)
         }
         return installedApp
