@@ -249,6 +249,7 @@ struct ProfileManagementView: View {
                         }
                     }
             }
+            .navigationViewStyle(.stack)
         }
         .alert(item: $pendingImport) { pending in
             switch pending.analysis {

@@ -176,6 +176,7 @@ struct AppGroupsListView: View {
                               viewModel.isActionLoading)
                 )
             }
+            .navigationViewStyle(.stack)
         }
         .sheet(item: $groupToEdit) { group in
             NavigationView {
@@ -238,6 +239,7 @@ struct AppGroupsListView: View {
                     )
                 }
             }
+            .navigationViewStyle(.stack)
         }
         .alert(isPresented: $showDeleteConfirmation) {
             Alert(

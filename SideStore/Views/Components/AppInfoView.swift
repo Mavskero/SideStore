@@ -306,6 +306,7 @@ struct AppInfoView: View {
             }
             #endif
         }
+        .navigationViewStyle(.stack)
     }
     
     private func formatDate(_ date: Date) -> String {

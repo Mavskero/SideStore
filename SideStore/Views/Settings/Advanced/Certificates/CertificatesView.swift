@@ -189,6 +189,7 @@ struct CertificatesView: View {
                     }
                 }
             }
+            .navigationViewStyle(.stack)
         }
         .alert("Export Certificate Password", isPresented: $showExportPasswordPrompt) {
             SecureField("Password", text: $exportPasswordInput)
@@ -433,5 +434,6 @@ private struct CreateCertificateSheetView: View {
                 }
             }
         }
+        .navigationViewStyle(.stack)
     }
 }

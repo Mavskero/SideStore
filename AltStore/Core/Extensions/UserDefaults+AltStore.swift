@@ -98,7 +98,7 @@ public extension UserDefaults
     }
     
     @objc var isBackgroundRefreshEnabled: Bool {
-        get { self.bool(forKey: #function) }
+        get { InstallationMethod.current == .pairing && self.bool(forKey: #function) }
         set { self.set(newValue, forKey: #function) }
     }
     @objc var isBackgroundServiceEnabled: Bool {

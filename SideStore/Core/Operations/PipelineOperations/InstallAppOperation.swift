@@ -96,6 +96,28 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
                             storeBuildVersion: String?,
                             authTeam: ALTTeam) async throws -> InstalledApp
     {
+        let otaSelfUpdate = context.usesOTA && resignedAppBundle.bundleIdentifier == Bundle.main.bundleIdentifier
+        if context.usesOTA {
+            let existingID: String? = await backgroundContext.perform { () -> String? in
+                if let id = self.context.installedApp?.objectID,
+                   let app = backgroundContext.object(with: id) as? InstalledApp { return app.resignedBundleIdentifier }
+                let target = self.context.targetBundleIdentifier
+                let predicate = NSPredicate(format: "resignedBundleIdentifier == %@ OR customBundleIdentifier == %@ OR (bundleIdentifier == %@ AND customBundleIdentifier == nil)",
+                                            resignedAppBundle.bundleIdentifier, target, target)
+                return InstalledApp.first(satisfying: predicate, in: backgroundContext)?.resignedBundleIdentifier
+            }
+            if let existingID, existingID != resignedAppBundle.bundleIdentifier { throw OTAError.changedID }
+            if context.isOTACachedResign,
+               Set(resignedAppBundle.appExtensions.map(\.bundleIdentifier)) != Set(context.otaExtensions.values) {
+                throw OTAError.changedID
+            }
+            // Defer all InstalledApp/extension changes and profile assignments until
+            // LaunchServices confirms the new installation. Self-update must stage first.
+            if !otaSelfUpdate {
+                try await installOverHTTPS(resignedAppBundle, existing: existingID != nil, selfUpdate: false)
+            }
+        }
+
         let (installedApp, isDifferentSideStore, bundleID, isSelfReinstall, isSideBackup) = try await backgroundContext.perform {
             let utis = resignedAppBundle.infoPlist[Bundle.Info.exportedUTIs] as? [[String: Any]]
             let isSideBackup = utis?.first?["UTTypeDescription"] as? String == "SideStore Backup App"
@@ -148,47 +170,53 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
                 )
             }
             
-            // This preserves our data in a serilized format that will be restored at boot onyl if installtion actually completed indicated by embedded provision uuid being different.
-            let isSelfReinstall = !isDifferentSideStore &&
-                                   installedApp.storeApp?.bundleIdentifier.range(of: Bundle.Info.appbundleIdentifier) != nil
+            // Self-installation terminates SideStore before the normal Core Data save.
+            let isSelfReinstall = otaSelfUpdate || (!isDifferentSideStore &&
+                installedApp.storeApp?.bundleIdentifier.range(of: Bundle.Info.appbundleIdentifier) != nil)
             if isSelfReinstall {
-                if let _ = provisioningProfiles[self.context.targetBundleIdentifier],
-                   let appGroup = Bundle.main.altstoreAppGroup,
-                   let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) 
-                {
-                    let jsonURL = containerURL.appendingPathComponent("StagedSelfReinstall.json")
-                    
-                    // Update refreshedDate inside the transient model context
-                    installedApp.refreshedDate = Date()
-                    
-                    // Serialize the entire InstalledApp entity with all its composition relations
-                    if let stagedData = installedApp.serialize(format: .json),
-                       var dict = (try? JSONSerialization.jsonObject(with: stagedData, options: [])) as? [String: Any] {
-                        dict["lastBundlePath"] = Bundle.main.bundlePath
-                        
-                        if let finalData = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys]) {
-                            try? finalData.write(to: jsonURL)
-                            self.debugLog("[InstallAppOperation] Wrote recursively serialized staged self-reinstall metadata to JSON: \(jsonURL.path)")
-                        }
+                installedApp.refreshedDate = Date()
+                if let appGroup = Bundle.main.altstoreAppGroup,
+                   let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup),
+                   let data = installedApp.serialize(format: .json),
+                   var staged = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    staged["lastBundlePath"] = Bundle.main.bundlePath
+                    let url = container.appendingPathComponent("StagedSelfReinstall.json")
+                    if otaSelfUpdate {
+                        staged["otaBuild"] = resignedAppBundle.buildVersion
+                        staged["otaVersion"] = resignedAppBundle.version
+                        staged["otaProfile"] = resignedAppBundle.provisioningProfile?.uuid.uuidString
+                        try JSONSerialization.data(withJSONObject: staged).write(to: url, options: .atomic)
+                    } else {
+                        try? JSONSerialization.data(withJSONObject: staged).write(to: url, options: .atomic)
                     }
+                } else if otaSelfUpdate {
+                    throw OperationError.invalidParameters("无法暂存 SideStore 自更新记录，请检查共享容器。")
                 }
             }
-            
+
             return (installedApp, isDifferentSideStore, self.context.targetBundleIdentifier, isSelfReinstall, false)
         }
         
-        self.setProgress(30)
-        
-        // Self-reinstall background suspension
-        if isSelfReinstall {
-            self.handleSelfReinstallation(for: installedApp)
-        }
-        
-        // Phase 2: App installation
-        if UserDefaults.standard.preferResignedIPA {
-            try await installIPA(bundleID)
-        } else {
-            try await installAppBundle(bundleID, appName: resignedAppBundle.fileURL.lastPathComponent)
+        if !context.usesOTA { setProgress(30) }
+
+        if otaSelfUpdate {
+            do {
+                try await installOverHTTPS(resignedAppBundle, existing: true, selfUpdate: true)
+            } catch {
+                if let group = Bundle.main.altstoreAppGroup,
+                   let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
+                    try? FileManager.default.removeItem(at: container.appendingPathComponent("StagedSelfReinstall.json"))
+                }
+                BackgroundServiceManager.ensureBackgroundServicesStarted()
+                throw error
+            }
+        } else if !context.usesOTA {
+            if isSelfReinstall { handleSelfReinstallation(for: installedApp) }
+            if UserDefaults.standard.preferResignedIPA {
+                try await installIPA(bundleID)
+            } else {
+                try await installAppBundle(bundleID, appName: resignedAppBundle.fileURL.lastPathComponent)
+            }
         }
         
         self.setProgress(90)
@@ -204,6 +232,14 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
         return installedApp
     }
     
+    private func installOverHTTPS(_ bundle: ALTApplication, existing: Bool, selfUpdate: Bool) async throws {
+        guard let ipa = context.ipaURL else { throw OperationError.invalidParameters("Missing signed IPA") }
+        let package = OTAPackage(file: ipa, bundleID: bundle.bundleIdentifier, build: bundle.buildVersion, name: bundle.name)
+        setProgress(30)
+        try await OTAInstaller.install(package, existing: existing, selfUpdate: selfUpdate, progress: progress,
+                                       handler: context.handler.installAppHandler)
+    }
+
     private static func isDifferentSideStoreContainer(_ installedApp: InstalledApp, _ resignedAppBundle: ALTApplication) -> Bool {
         return ((installedApp.bundleIdentifier == StoreApp.altstoreAppID) || resignedAppBundle.isAltStoreApp) &&
                 (resignedAppBundle.bundleIdentifier != installedApp.resignedBundleIdentifier)
@@ -244,7 +280,7 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
             installedApp.update(
                 resignedAppBundle: resignedAppBundle,
                 certificateSerialNumber: customCertSerial,
-                storeBuildVersion: storeBuildVersion
+                storeBuildVersion: context.isOTACachedResign ? installedApp.storeBuildVersion : storeBuildVersion
             )
             installedApp.certificateStatus = self.context.targetCertStatus ?? installedApp.certificateStatus
             installedApp.customBundleIdentifier = context.customBundleIdentifier

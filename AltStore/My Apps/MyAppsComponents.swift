@@ -68,7 +68,23 @@ final class NoUpdatesCollectionViewCell: UICollectionViewCell
     @IBOutlet var blurView: UIVisualEffectView!
     @IBOutlet var textLabel: UILabel!
     @IBOutlet var button: UIButton!
-    
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if #available(iOS 27.1, *) {
+            // The label's intrinsic width can be smaller than the division.
+            // Read the band in cell coordinates, then position the text to its left.
+            let band = reservedRegions(kind: .division).first?.frame
+            if let band, band.height > band.width, band.minX > textLabel.intrinsicContentSize.width + 60,
+               let container = textLabel.superview {
+                let center = container.convert(textLabel.center, to: self)
+                textLabel.transform = CGAffineTransform(translationX: band.minX / 2 - center.x, y: 0)
+            } else {
+                textLabel.transform = .identity
+            }
+        }
+    }
+
     override func awakeFromNib()
     {
         super.awakeFromNib()

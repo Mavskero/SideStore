@@ -13,7 +13,16 @@ import UniformTypeIdentifiers
 struct OnboardingView: View {
     var onFinish: (() -> Void)? = nil
     @State private var currentStep = 0
-    private let totalSteps = 5
+    private var usesOTA: Bool { InstallationMethod.current == .ota }
+    private var totalSteps: Int { usesOTA ? 3 : 5 }
+
+    private func page<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
+        GeometryReader { proxy in
+            ScrollView {
+                content().frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -29,25 +38,18 @@ struct OnboardingView: View {
                     .padding(.top, 8)
 
                 TabView(selection: $currentStep) {
-                    WelcomeStep(onNext: { currentStep += 1 })
-                        .tag(0)
-
-                    PairingFileStep(onNext: { currentStep += 1 })
-                        .tag(1)
-
-                    LocalDevVPNStep(onNext: { currentStep += 1 })
-                        .tag(2)
-
-                    AppleIDStep(onNext: { currentStep += 1 })
-                        .tag(3)
-
-                    CompleteStep(onFinish: complete)
-                        .tag(4)
+                    page { WelcomeStep(onNext: { currentStep += 1 }) }.tag(0)
+                    if !usesOTA {
+                        page { PairingFileStep(onNext: { currentStep += 1 }) }.tag(1)
+                        page { LocalDevVPNStep(onNext: { currentStep += 1 }) }.tag(2)
+                    }
+                    page { AppleIDStep(onNext: { currentStep += 1 }) }.tag(totalSteps - 2)
+                    page { CompleteStep(onFinish: complete) }.tag(totalSteps - 1)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .animation(.easeInOut(duration: 0.25), value: currentStep)
                 #if !os(tvOS)
-                    .highPriorityGesture(
+                    .simultaneousGesture(
                         DragGesture().onEnded { value in
                             if value.translation.width > 50, currentStep > 0, currentStep < totalSteps - 1 {
                                 withAnimation(.easeInOut(duration: 0.25)) {
@@ -132,14 +134,14 @@ private struct WelcomeStep: View {
                     icon: "arrow.triangle.2.circlepath",
                     color: .blue,
                     title: NSLocalizedString("On-Device Sideloading", comment: ""),
-                    description: NSLocalizedString("Install and refresh apps using an on-device local loopback VPN tunnel.", comment: "")
+                    description: InstallationMethod.current == .ota ? "使用本机 HTTPS 安装和刷新，无需 VPN。" : NSLocalizedString("Install and refresh apps using an on-device local loopback VPN tunnel.", comment: "")
                 )
 
                 featureRow(
                     icon: "doc.badge.gearshape",
                     color: .orange,
-                    title: NSLocalizedString("Device Pairing", comment: ""),
-                    description: String(
+                    title: InstallationMethod.current == .ota ? "设置本机证书" : NSLocalizedString("Device Pairing", comment: ""),
+                    description: InstallationMethod.current == .ota ? "首次使用请在设置 → 安装与屏幕中下载证书。" : String(
                         format: NSLocalizedString("A one-time pairing file connects SideStore to %@ device services.", comment: ""),
                         ProcessInfo.processInfo.platformName
                     )
@@ -186,6 +188,7 @@ private struct WelcomeStep: View {
                 Text(description)
                     .font(.footnote)
                     .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -645,8 +648,9 @@ private struct AppleIDStep: View {
 private struct CompleteStep: View {
     let onFinish: () -> Void
 
-    private var hasPairingFile: Bool {
-        PairingFileManager.shared.hasPairingFile()
+    @State private var trusted = false
+    private var configured: Bool {
+        InstallationMethod.current == .ota ? trusted : PairingFileManager.shared.hasPairingFile()
     }
 
     private var isAuthenticated: Bool {
@@ -657,19 +661,19 @@ private struct CompleteStep: View {
         VStack(spacing: 24) {
             Spacer()
 
-            Image(systemName: hasPairingFile ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            Image(systemName: configured ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 80, height: 80)
-                .foregroundColor(hasPairingFile ? .green : .orange)
+                .foregroundColor(configured ? .green : .orange)
 
             VStack(spacing: 8) {
-                Text(hasPairingFile
+                Text(configured
                     ? NSLocalizedString("You're All Set!", comment: "")
                     : NSLocalizedString("Setup Incomplete", comment: ""))
                     .font(.system(size: 28, weight: .bold))
 
-                Text(hasPairingFile
+                Text(InstallationMethod.current == .ota ? (trusted ? "本机 OTA 证书已信任。" : "首次安装前，请到设置 → 安装与屏幕配置本机证书。") : configured
                     ? NSLocalizedString("SideStore setup is complete. You can now install and refresh apps.", comment: "")
                     : NSLocalizedString("You can enter SideStore, but a pairing file is required before you can install or refresh apps.", comment: ""))
                     .font(.subheadline)
@@ -680,8 +684,8 @@ private struct CompleteStep: View {
 
             VStack(spacing: 12) {
                 summaryRow(
-                    title: NSLocalizedString("Pairing File", comment: ""),
-                    isConfigured: hasPairingFile,
+                    title: InstallationMethod.current == .ota ? "OTA（无需 VPN）" : NSLocalizedString("Pairing File", comment: ""),
+                    isConfigured: configured,
                     warning: NSLocalizedString("Required before installing or refreshing apps", comment: "")
                 )
 
@@ -713,6 +717,10 @@ private struct CompleteStep: View {
             .frame(maxWidth: 420)
             .padding(.horizontal, 24)
             .padding(.bottom, 16)
+        }
+        .task {
+            guard InstallationMethod.current == .ota else { return }
+            trusted = await Task.detached { (try? OTAIdentity.load().trustedIdentity()) != nil }.value
         }
     }
 

@@ -143,10 +143,20 @@ final class PipelineRunner: Sendable
             }
         }
         
-        /* Minimuxer Readiness Check */
         do {
-            try await ensureMinimuxerReady()
-        } catch let opError as OperationError {
+            if group.usesOTA {
+                for operation in operations {
+                    switch operation {
+                    case .install, .update, .reinstall, .resign, .refresh: break
+                    default: throw OTAError.lockdown
+                    }
+                }
+                guard await UIApplication.shared.applicationState == .active else { throw OTAError.foreground }
+                _ = try OTAIdentity.load().trustedIdentity()
+            } else {
+                try await ensureMinimuxerReady()
+            }
+        } catch let opError {
             group.error = opError
             for operation in operations {
                 let elapsed = CFAbsoluteTimeGetCurrent() - group.operationStartTime
@@ -196,18 +206,34 @@ final class PipelineRunner: Sendable
         
         
         let operationsCount = operations.count
-        let isCellularRefreshGroup = (operationsCount >= 2 && CellularRefreshManager.shared.isCellularMode)
+        let isCellularRefreshGroup = (!group.usesOTA && operationsCount >= 2 && CellularRefreshManager.shared.isCellularMode)
         group.isCellularRefreshGroup = isCellularRefreshGroup
         debugLog("[PipelineRunner] Configured pipeline for \(operationsCount) operation(s): isCellularRefreshGroup = \(isCellularRefreshGroup) (isCellularMode = \(CellularRefreshManager.shared.isCellularMode))")
 
-        // run the operation pipeline
-        try await withThrowingTaskGroup(of: Void.self) { taskGroup in
-            for operation in operations {
-                taskGroup.addTask {
-                    try await self.performOperation(for: operation, handler: handler, group: group, operationsCount: operationsCount)
+        if group.usesOTA {
+            // Applying a self-update terminates this process. Save all other results first.
+            let ordered = operations.filter { !$0.bundleIdentifier.isAltStoreAppID }
+                + operations.filter { $0.bundleIdentifier.isAltStoreAppID }
+            var stopped = false
+            for operation in ordered {
+                if stopped || Task.isCancelled || group.progress.isCancelled || progress.progress(for: operation)?.isCancelled == true {
+                    group.set(.failure(CancellationError()), forAppWithBundleIdentifier: operation.bundleIdentifier)
+                    stopped = true
+                    continue
                 }
+                try await performOperation(for: operation, handler: handler, group: group, operationsCount: operationsCount)
+                // Never open a second system confirmation after a cancelled or unverified install.
+                if case .failure = group.results[operation.bundleIdentifier] { stopped = true }
             }
-            while let _ = try await taskGroup.next() {}
+        } else {
+            try await withThrowingTaskGroup(of: Void.self) { taskGroup in
+                for operation in operations {
+                    taskGroup.addTask {
+                        try await self.performOperation(for: operation, handler: handler, group: group, operationsCount: operationsCount)
+                    }
+                }
+                try await taskGroup.waitForAll()
+            }
         }
 
         // Run standalone batch profile injection if cellular refresh group with at least 2 operations
@@ -243,7 +269,7 @@ final class PipelineRunner: Sendable
         }
         do {
             let result = try await self.performPipeline(for: operation, handler: handler, group: group, operationsCount: operationsCount)
-            if operationsCount <= 1 {
+            if operationsCount <= 1 || group.usesOTA {
                 progress.set(nil, for: operation)
                 debugLog("[AppManager] performOperation: completed successfully. progress was reset for installedApp: \(result.bundleIdentifier)")
             }
@@ -260,6 +286,7 @@ final class PipelineRunner: Sendable
                     debugLog("[AppManager] performOperation: Context changes were saved for installedApp: \(bundleID)")
                 }
             } catch {
+                if group.usesOTA { throw error }
                 debugLog("[AppManager] perform(): Failed to save InstalledApp to database. \(error.localizedDescription)")
             }
             
@@ -283,6 +310,11 @@ final class PipelineRunner: Sendable
             }
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
         } catch {
+            // OTA batches are serial. A later save must not commit an unconfirmed installation.
+            if group.usesOTA {
+                let db = group.dbContext
+                await db.perform { db.rollback() }
+            }
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
             progress.set(nil, for: operation)
             
@@ -312,7 +344,14 @@ final class PipelineRunner: Sendable
     
     private func performPipeline(for operation: AppOperation, handler: PipelineExecutionHandler, group: RefreshGroup, operationsCount: Int = 1) async throws -> InstalledApp
     {
-        let pipelineSteps = PipelineStepDefinition.steps(for: operation)
+        // The normal refresh only injects profiles via lockdown. OTA must sign the
+        // cached original with the new profiles, exactly like an in-place re-sign.
+        let resignCached: Bool
+        switch operation {
+        case .refresh, .resign: resignCached = group.usesOTA
+        default: resignCached = false
+        }
+        let pipelineSteps = resignCached ? PipelineStepDefinition.resign : PipelineStepDefinition.steps(for: operation)
         let context = InstallAppOperationContext(
             pipelineSteps: pipelineSteps,
             bundleIdentifier: operation.bundleIdentifier,
@@ -322,6 +361,8 @@ final class PipelineRunner: Sendable
             additionalEntitlements: defaultEntitlements,
             activeSigningCertificate: CertificateManager.shared.activeCertificate?.certificate
         )
+        context.usesOTA = group.usesOTA
+        context.isOTACachedResign = resignCached
         context.isCellularRefreshGroup = group.isCellularRefreshGroup
         context.groupOperationsCount = operationsCount
         
@@ -349,6 +390,34 @@ final class PipelineRunner: Sendable
             group.beginInstallationHandler?(installedApp)
         }
         
+        if resignCached {
+            guard let app = context.installedApp, let db = app.managedObjectContext,
+                  let original = context.targetAppBundle else { throw OTAError.missingCache }
+            // Older installs may store signed IDs in both fields of InstalledExtension.
+            // Map by the suffix relative to the signed parent, never by removing a team
+            // string globally. ExtensionKit bundles in Extensions/ stay untouched.
+            let objectID = app.objectID
+            let (parent, extensions) = try await db.perform {
+                guard let installed = try db.existingObject(with: objectID) as? InstalledApp else {
+                    throw OTAError.missingCache
+                }
+                return (installed.resignedBundleIdentifier, Set(installed.appExtensions.map(\.resignedBundleIdentifier)))
+            }
+            let signedIDs = parent == Bundle.main.bundleIdentifier
+                ? Set(ALTApplication(fileURL: Bundle.main.bundleURL)?.appExtensions.map(\.bundleIdentifier) ?? [])
+                : extensions
+            for id in signedIDs {
+                guard id.hasPrefix(parent + ".") else { throw OTAError.changedID }
+                let sourceID = original.bundleIdentifier + id.dropFirst(parent.count)
+                context.otaExtensions[sourceID] = id
+            }
+        }
+        defer {
+            if group.usesOTA {
+                if let ipa = context.ipaURL { try? FileManager.default.removeItem(at: ipa) }
+                try? FileManager.default.removeItem(at: context.temporaryDirectory)
+            }
+        }
         var downloadingApp = operation.app
         if let installedApp = operation.app as? InstalledApp {
             if case .resign = operation { downloadingApp = installedApp }

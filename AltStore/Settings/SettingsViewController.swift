@@ -286,6 +286,17 @@ final class SettingsViewController: UITableViewController
         configureReleaseChannelButton()
     }
     
+    private var lastReadableWidth: CGFloat = 0
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let width = tableView.safeAreaLayoutGuide.layoutFrame.width
+        guard width > 0, abs(lastReadableWidth - width) > 0.5 else { return }
+        lastReadableWidth = width
+        // Static-table footer heights are cached by UIKit even if only the rail moved.
+        DispatchQueue.main.async { [weak self] in self?.tableView.reloadData() }
+    }
+
     override func viewWillAppear(_ animated: Bool)
     {
         super.viewWillAppear(animated)
@@ -429,6 +440,7 @@ private extension SettingsViewController
         }
         
         // AppRefreshRow
+        self.backgroundRefreshSwitch.isEnabled = InstallationMethod.current == .pairing
         self.backgroundRefreshSwitch.isOn = UserDefaults.standard.isBackgroundRefreshEnabled
         self.noIdleTimeoutSwitch.isOn = UserDefaults.standard.isIdleTimeoutDisableEnabled
         self.disableAppLimitSwitch.isOn = UserDefaults.standard.isAppLimitDisabled
@@ -496,7 +508,9 @@ private extension SettingsViewController
         settingsHeaderFooterView.secondaryLabel.isHidden = isHeader
         settingsHeaderFooterView.button.isHidden = true
         
-        settingsHeaderFooterView.layoutMargins.bottom = isHeader ? 0 : 8
+        // The getter includes the current safe area. Mutating only .bottom
+        // would add the side rail again every time UIKit reuses this view.
+        settingsHeaderFooterView.layoutMargins = UIEdgeInsets(top: 8, left: 30, bottom: isHeader ? 0 : 8, right: 30)
         
         switch section
         {
@@ -534,7 +548,7 @@ private extension SettingsViewController
             }
             else
             {
-                settingsHeaderFooterView.secondaryLabel.text = NSLocalizedString("Enable Background Refresh to automatically refresh apps in the background when connected to Wi-Fi. \n\nEnable Disable Idle Timeout to allow SideStore to keep your device awake during a refresh or install of any apps.", comment: "")
+                settingsHeaderFooterView.secondaryLabel.text = InstallationMethod.current == .ota ? "OTA 需要留在前台逐个确认。后台和快捷指令刷新仅在配对／VPN 模式下可用。" : NSLocalizedString("Enable Background Refresh to automatically refresh apps in the background when connected to Wi-Fi. \n\nEnable Disable Idle Timeout to allow SideStore to keep your device awake during a refresh or install of any apps.", comment: "")
             }
             
         case .display:
@@ -544,7 +558,9 @@ private extension SettingsViewController
             }
             else
             {
-                settingsHeaderFooterView.secondaryLabel.text = NSLocalizedString("Personalize your SideStore experience by choosing an alternate app icon.", comment: "")
+                settingsHeaderFooterView.secondaryLabel.text = InstallationMethod.current == .ota
+                    ? "当前使用 OTA。首次安装前请在「安装与屏幕」中配置本机证书。"
+                    : "当前使用配对／VPN 安装。"
             }
             
             
@@ -603,7 +619,9 @@ private extension SettingsViewController
     
     private func preferredHeight(for settingsHeaderFooterView: SettingsHeaderFooterView, in section: Section, isHeader: Bool) -> CGFloat
     {
-        let widthConstraint = settingsHeaderFooterView.contentView.widthAnchor.constraint(equalToConstant: tableView.bounds.width)
+        let insets = tableView.safeAreaInsets
+        let width = max(1, tableView.bounds.width - insets.left - insets.right)
+        let widthConstraint = settingsHeaderFooterView.contentView.widthAnchor.constraint(equalToConstant: width)
         NSLayoutConstraint.activate([widthConstraint])
         defer { NSLayoutConstraint.deactivate([widthConstraint]) }
         
@@ -955,6 +973,7 @@ extension SettingsViewController
     
     override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat
     {
+        if indexPath.section == Section.display.rawValue && indexPath.row == 1 { return 52 }
         if Section.allCases[indexPath.section] == .account && indexPath.row == 3 {
             return AccountVerificationRow.preferredHeight
         }
@@ -984,6 +1003,7 @@ extension SettingsViewController
 
     override func tableView(_ tableView: UITableView, indentationLevelForRowAt indexPath: IndexPath) -> Int
     {
+        if indexPath.section == Section.display.rawValue && indexPath.row == 1 { return 0 }
         if Section.allCases[indexPath.section] == .account && indexPath.row == 3 {
             return 0
         }
@@ -1005,6 +1025,7 @@ extension SettingsViewController
         case _ where isSectionHidden(section): return 0
         case .signIn: return (self.activeTeam == nil) ? 1 : 0
         case .account: return (self.activeTeam == nil) ? 0 : (self.accountStatus == .completed ? 3 : 4)
+        case .display: return 2
         case .appRefresh: return AppRefreshRow.allCases.count
         case .advancedSettings: return AdvancedSettingsRow.allCases.count
         default: return super.tableView(tableView, numberOfRowsInSection: section.rawValue)
@@ -1028,7 +1049,31 @@ extension SettingsViewController
         } else {
             effectiveIndexPath = indexPath
         }
+        if indexPath.section == Section.display.rawValue, indexPath.row == 1 {
+            let cell = InsetGroupTableViewCell(style: .default, reuseIdentifier: nil)
+            cell.style = .bottom
+            cell.isSelectable = true
+            cell.backgroundConfiguration = .clear()
+            cell.backgroundColor = .clear
+            var content = cell.defaultContentConfiguration()
+            content.text = "安装与屏幕"
+            content.textProperties.font = .preferredFont(forTextStyle: .headline)
+            content.textProperties.color = .white
+            content.directionalLayoutMargins.leading = 30
+            cell.contentConfiguration = content
+            let chevron = UIImageView(image: UIImage(systemName: "chevron.right"))
+            chevron.translatesAutoresizingMaskIntoConstraints = false
+            chevron.tintColor = .white
+            cell.addSubview(chevron)
+            NSLayoutConstraint.activate([
+                chevron.trailingAnchor.constraint(equalTo: cell.safeAreaLayoutGuide.trailingAnchor, constant: -30),
+                chevron.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+            ])
+            cell.accessibilityTraits.insert(.button)
+            return cell
+        }
         let cell = super.tableView(tableView, cellForRowAt: effectiveIndexPath)
+        if indexPath.section == Section.display.rawValue { (cell as? InsetGroupTableViewCell)?.style = .top }
         
         if Section.allCases[indexPath.section] == .account {
             if indexPath.row == 2 {
@@ -1376,7 +1421,19 @@ extension SettingsViewController
             
             
         // case .account, .patreon, .display, .instructions, .macDirtyCow: break
-        case .patreon, .display, .instructions, .betaTesting: break
+        case .display:
+            if indexPath.row == 1 {
+                tableView.deselectRow(at: indexPath, animated: true)
+                let vc = UIHostingController(rootView: InstallationSettingsView())
+                vc.title = "安装与屏幕"
+                let appearance = UINavigationBarAppearance()
+                appearance.configureWithDefaultBackground()
+                vc.navigationItem.standardAppearance = appearance
+                vc.navigationItem.scrollEdgeAppearance = appearance
+                vc.navigationItem.largeTitleDisplayMode = .never
+                navigationController?.pushViewController(vc, animated: true)
+            }
+        case .patreon, .instructions, .betaTesting: break
         }
         
         

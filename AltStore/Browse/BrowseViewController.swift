@@ -69,6 +69,7 @@ class BrowseViewController: UICollectionViewController
     }
     
     private var cachedItemSizes = [String: CGSize]()
+    private var lastRowWidth: CGFloat = 0
     
     @IBOutlet private var sourcesBarButtonItem: UIBarButtonItem!
     
@@ -159,6 +160,11 @@ class BrowseViewController: UICollectionViewController
         self.update()
     }
     
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if collectionView.updateRowWidth(&lastRowWidth) { cachedItemSizes.removeAll() }
+    }
+
     override func viewWillAppear(_ animated: Bool)
     {
         super.viewWillAppear(animated)
@@ -250,8 +256,8 @@ private extension BrowseViewController
             guard let self else { return }
             
             let cell = cell as! AppCardCollectionViewCell
-            cell.layoutMargins.left = self.view.layoutMargins.left
-            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.layoutMargins.left = self.collectionView.rowMargins.left
+            cell.layoutMargins.right = self.collectionView.rowMargins.right
             
             let showSourceIcon = (self.source == nil) // Hide source icon if redundant
             cell.configure(for: app, showSourceIcon: showSourceIcon)
@@ -628,9 +634,9 @@ extension BrowseViewController: UICollectionViewDelegateFlowLayout
         
         self.dataSource.cellConfigurationHandler(self.prototypeCell, item, indexPath)
         
-        let insets = (self.view.layoutMargins.left + self.view.layoutMargins.right)
+        let insets = collectionView.rowMargins.left + collectionView.rowMargins.right
 
-        let widthConstraint = self.prototypeCell.contentView.widthAnchor.constraint(equalToConstant: collectionView.bounds.width - insets)
+        let widthConstraint = self.prototypeCell.contentView.widthAnchor.constraint(equalToConstant: max(1, collectionView.rowWidth - insets))
         widthConstraint.isActive = true
         defer { widthConstraint.isActive = false }
 

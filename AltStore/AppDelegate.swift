@@ -126,6 +126,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         
         // Register default settings before doing anything else.
         UserDefaults.registerDefaults()
+        InnerScreenRotation.install()
         BackgroundServiceManager.ensureBackgroundServicesStarted()
         syncMinimuxerBackendFromUserDefaults()
 
@@ -213,9 +214,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
     
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        // Retain SideStore's existing portrait behavior on the outer screen and other phones.
+        guard let scene = window?.windowScene else { return .all }
+        return scene.traitCollection.userInterfaceIdiom == .pad || InnerScreenRotation.isInner(scene) ? .all : .portrait
+    }
+
     func applicationDidEnterBackground(_ application: UIApplication)
     {
-        BackgroundServiceManager.ensureBackgroundServicesStarted()
+        if !OTAInstaller.awaitingSelfReplacement { BackgroundServiceManager.ensureBackgroundServicesStarted() }
         // Make sure to update SceneDelegate.sceneDidEnterBackground() as well.
         guard let oneMonthAgo = Calendar.current.date(byAdding: .month, value: -1, to: Date()) else { return }
         
@@ -235,7 +242,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationWillEnterForeground(_ application: UIApplication)
     {
-        BackgroundServiceManager.ensureBackgroundServicesStarted()
+        if !OTAInstaller.awaitingSelfReplacement { BackgroundServiceManager.ensureBackgroundServicesStarted() }
         Task.detached {
             await AppManager.shared.reconcileInstalledApps()
         }
@@ -407,7 +414,7 @@ extension AppDelegate
     
     func application(_ application: UIApplication, performFetchWithCompletionHandler backgroundFetchCompletionHandler: @escaping (UIBackgroundFetchResult) -> Void)
     {
-        BackgroundServiceManager.ensureBackgroundServicesStarted()
+        if !OTAInstaller.awaitingSelfReplacement { BackgroundServiceManager.ensureBackgroundServicesStarted() }
         #if !os(tvOS)
         if UserDefaults.standard.isBackgroundRefreshEnabled && !UserDefaults.standard.presentedLaunchReminderNotification
         {
@@ -681,6 +688,11 @@ private extension AppDelegate {
         let currBundlePath = Bundle.main.bundlePath
         debugLog("[AppDelegate] reconcileSelfReinstallation: Current BundlePath: '\(currBundlePath)', Last BundlePath: '\(lastBundlePath ?? "nil")'")
         
+        if let expectedBuild = stagedData["otaBuild"] as? String {
+            guard let current = ALTApplication(fileURL: Bundle.main.bundleURL),
+                  current.buildVersion == expectedBuild, current.version == stagedData["otaVersion"] as? String,
+                  current.provisioningProfile?.uuid.uuidString == stagedData["otaProfile"] as? String else { return }
+        }
         if let lastBundlePath, currBundlePath != lastBundlePath {
             debugLog("[AppDelegate] reconcileSelfReinstallation: App reinstallation confirmed (BundlePath changed)! Applying staged updates to SideStore app in database.")
             let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()

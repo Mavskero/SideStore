@@ -45,7 +45,16 @@ final class DeviceRegistrationFlow: @unchecked Sendable {
         }
     }
     
+    static func otaDeviceUDID() throws -> String {
+        if let cached = Keychain.shared.deviceUDID, !cached.isEmpty { return cached }
+        if let id = Bundle.main.object(forInfoDictionaryKey: "ALTDeviceID") as? String, !id.isEmpty { return id }
+        let devices = ALTApplication(fileURL: Bundle.main.bundleURL)?.provisioningProfile?.deviceIDs ?? []
+        if devices.count == 1, let id = devices.first { return id }
+        throw OTAError.deviceUnknown
+    }
+
     private func fetchDeviceUDID() async throws -> String {
+        if InstallationMethod.current == .ota { return try Self.otaDeviceUDID() }
         let isCellularEnabled = CellularRefreshManager.shared.isEnabled
         if isCellularEnabled {
             await CellularRefreshManager.shared.turnOffDataIfNeeded()

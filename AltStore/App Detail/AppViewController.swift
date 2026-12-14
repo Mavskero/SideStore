@@ -265,10 +265,15 @@ final class AppViewController: UIViewController
         var contentFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.height)
         var backgroundIconFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.height * 0.5)
         #else
-        var headerFrame = CGRect(x: inset, y: 0, width: self.view.bounds.width - inset * 2, height: self.bannerView.bounds.height)
-        var contentFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.height)
-        var backgroundIconFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.width)
-        let maximumContentY = self.view.bounds.width * 0.667
+        // The Duo places its tab and navigation bars on the side in landscape.
+        // Keep the backdrop full bleed and the button, screenshots and text clear of the rail.
+        let safe = view.safeAreaInsets
+        let width = max(1, view.bounds.width - safe.left - safe.right)
+        var headerFrame = CGRect(x: safe.left + inset, y: 0, width: max(1, width - inset * 2), height: bannerView.bounds.height)
+        var contentFrame = CGRect(x: safe.left, y: 0, width: width, height: view.bounds.height)
+        var backgroundIconFrame = CGRect(x: 0, y: 0, width: view.bounds.width, height: view.bounds.width)
+        let minimumY = backButtonFrame.maxY + 8 + headerFrame.height + padding
+        let maximumContentY = max(minimumY, min(width * 0.667, view.bounds.height * 0.46))
         #endif
         
         let minimumHeaderY = backButtonFrame.maxY + 8
@@ -381,10 +386,11 @@ final class AppViewController: UIViewController
         let contentOffset = self.scrollView.contentOffset
         
         var contentSize = self.contentViewController.tableView.contentSize
+        contentSize.width = self.scrollView.bounds.width
         contentSize.height += maximumContentY
         
         self.scrollView.contentSize = contentSize
-        self.scrollView.contentOffset = contentOffset
+        self.scrollView.contentOffset = CGPoint(x: 0, y: contentOffset.y)
         
         self.bannerView.backgroundEffectView.backgroundColor = .clear
     }

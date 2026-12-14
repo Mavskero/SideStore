@@ -227,7 +227,9 @@ final class UserCustomizationOperation: BasePipelineOperation<InstallAppOperatio
             switch choice {
             case .profile(let profile):
                 context.overrideProvisioningProfile = profile
-                ProfileManager.shared.assignProfile(uuid: profile.uuid, for: effectiveBundleID)
+                if !context.usesOTA {
+                    ProfileManager.shared.assignProfile(uuid: profile.uuid, for: effectiveBundleID)
+                }
             case .defaultProfile, .none:
                 break
             }

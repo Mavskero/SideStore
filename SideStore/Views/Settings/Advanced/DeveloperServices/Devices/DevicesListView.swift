@@ -283,6 +283,7 @@ struct DevicesListView: View {
                 )
                 .developerServicesToast(viewModel: viewModel)
             }
+            .navigationViewStyle(.stack)
         }
         .sheet(item: $deviceToEdit) { device in
             NavigationView {
@@ -384,6 +385,7 @@ struct DevicesListView: View {
                     )
                 }
             }
+            .navigationViewStyle(.stack)
         }
         .alert(item: $activeAlert) { alert in
             switch alert {

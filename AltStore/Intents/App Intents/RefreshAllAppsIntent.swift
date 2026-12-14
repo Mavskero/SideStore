@@ -141,6 +141,7 @@ struct RefreshAllAppsIntent: AppIntent, CustomIntentMigratedAppIntent, Predictab
     {
         do
         {
+            guard InstallationMethod.current == .pairing else { throw OTAError.foreground }
             // Request foreground execution at ~27 seconds to gracefully handle timeout.
             let deadline: ContinuousClock.Instant = .now + .seconds(27)
             

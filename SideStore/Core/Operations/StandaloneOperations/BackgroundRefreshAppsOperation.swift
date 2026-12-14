@@ -47,6 +47,7 @@ final class BackgroundRefreshAppsOperation: BaseStandaloneOperation<OperationCon
     }
     
     override func execute(parentProgress: Progress?) async throws -> [String: Result<InstalledApp, Error>] {
+        guard InstallationMethod.current == .pairing else { throw OTAError.foreground }
         let startTime = CFAbsoluteTimeGetCurrent()
         debugLog("[BackgroundRefreshAppsOperation] execute() started")
         defer {

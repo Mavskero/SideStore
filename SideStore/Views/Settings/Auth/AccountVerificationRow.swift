@@ -174,7 +174,9 @@ extension AccountVerificationRow {
         
         do {
             let devices = try await DeveloperPortalProxy.shared.fetchDevices(for: team, types: .all)
-            let udid = try await fetchUDID()
+            let udid: String
+            if InstallationMethod.current == .ota { udid = try DeviceRegistrationFlow.otaDeviceUDID() }
+            else { udid = try await fetchUDID() }
             let isMatch = devices.contains { $0.identifier.caseInsensitiveCompare(udid) == .orderedSame }
             
             if isMatch {

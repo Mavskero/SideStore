@@ -52,6 +52,7 @@ class NewsViewController: UICollectionViewController
     
     // Cache
     private var cachedCellSizes = [String: CGSize]()
+    private var lastRowWidth: CGFloat = 0
     private var cancellables = Set<AnyCancellable>()
     
     init?(source: Source?, coder: NSCoder)
@@ -140,6 +141,7 @@ class NewsViewController: UICollectionViewController
     override func viewWillLayoutSubviews()
     {
         super.viewWillLayoutSubviews()
+        if collectionView.updateRowWidth(&lastRowWidth) { cachedCellSizes.removeAll() }
         
         if self.collectionView.contentInset.bottom != 20
         {
@@ -176,8 +178,8 @@ private extension NewsViewController
             guard let self else { return }
             
             let cell = cell as! NewsCollectionViewCell
-            cell.contentView.layoutMargins.left = self.view.layoutMargins.left
-            cell.contentView.layoutMargins.right = self.view.layoutMargins.right
+            cell.contentView.layoutMargins.left = self.collectionView.rowMargins.left
+            cell.contentView.layoutMargins.right = self.collectionView.rowMargins.right
             
             cell.titleLabel.text = newsItem.title
             cell.captionLabel.text = newsItem.caption
@@ -410,8 +412,8 @@ extension NewsViewController
         let footerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionFooter, withReuseIdentifier: "AppBanner", for: indexPath) as! AppBannerFooterView
         guard let storeApp = item.storeApp else { return footerView }
         
-        footerView.layoutMargins.left = self.view.layoutMargins.left
-        footerView.layoutMargins.right = self.view.layoutMargins.right
+        footerView.layoutMargins.left = self.collectionView.rowMargins.left
+        footerView.layoutMargins.right = self.collectionView.rowMargins.right
         
         footerView.bannerView.button.isIndicatingActivity = false
         footerView.bannerView.configure(for: storeApp)
@@ -445,7 +447,7 @@ extension NewsViewController: UICollectionViewDelegateFlowLayout
             return previousSize
         }
         
-        let widthConstraint = self.prototypeCell.contentView.widthAnchor.constraint(equalToConstant: collectionView.bounds.width)
+        let widthConstraint = self.prototypeCell.contentView.widthAnchor.constraint(equalToConstant: collectionView.rowWidth)
         NSLayoutConstraint.activate([widthConstraint])
         defer { NSLayoutConstraint.deactivate([widthConstraint]) }
         

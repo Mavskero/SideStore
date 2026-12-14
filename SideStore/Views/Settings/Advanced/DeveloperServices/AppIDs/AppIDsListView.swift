@@ -159,6 +159,7 @@ struct AppIDsListView: View {
                               viewModel.isActionLoading)
                 )
             }
+            .navigationViewStyle(.stack)
         }
         .alert(isPresented: $showDeleteConfirmation) {
             Alert(

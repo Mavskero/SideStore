@@ -413,6 +413,9 @@ private extension FetchProvisioningProfilesOperation{
     }
 
     func adjustedGroupIdentifier(for groupIdentifier: String, appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam) async throws -> String {
+        if context.isOTACachedResign, groupIdentifier.hasSuffix("." + team.identifier) {
+            return groupIdentifier
+        }
         // Currently Build.xconfig for debug appends suffix as TEAMID already
         #if DEBUG
         if groupIdentifier.contains(Bundle.baseAltStoreAppGroupID) && groupIdentifier.contains(team.identifier) {

@@ -943,6 +943,7 @@ public struct InfoPlistCustomizationCoreView: View {
                 .disabled(newKeyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             )
         }
+        .navigationViewStyle(.stack)
     }
 
     private func sectionHeader(title: String, icon: String) -> some View {

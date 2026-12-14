@@ -60,6 +60,7 @@ struct WirelessPairTargetDialog: View {
                 }
             }
         }
+        .navigationViewStyle(.stack)
         .onAppear {
             viewModel.onDialogAppear()
         }

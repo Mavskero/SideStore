@@ -109,6 +109,7 @@ public final class AppBootManager {
         defer { debugLog("[AppBootManager] performBootSequence() exited") }
         
         async let jitCheck: Void = {
+            guard InstallationMethod.current == .pairing else { return }
             debugLog("[AppBootManager] performBootSequence(): JIT check starting")
             defer { debugLog("[AppBootManager] performBootSequence(): JIT check completed") }
             if #available(iOS 17, *), !UserDefaults.standard.isSideJITServerEnabled {
@@ -127,6 +128,7 @@ public final class AppBootManager {
         }()
         
         async let minimuxerCheck: Void = {
+            guard InstallationMethod.current == .pairing else { return }
             debugLog("[AppBootManager] performBootSequence(): Minimuxer check starting")
             defer { debugLog("[AppBootManager] performBootSequence(): Minimuxer check completed") }
             

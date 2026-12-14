@@ -269,6 +269,9 @@ class InstallAppOperationContext: PipelineOperationContext
     var customBundleIdentifier: String?
     var customInfoPlistByBundleID: [String: [String: any Sendable]] = [:]
     var customEntitlementsByBundleID: [String: [String: any Sendable]] = [:]
+    var usesOTA = false
+    var isOTACachedResign = false
+    var otaExtensions: [String: String] = [:]
     var isStoreUpdate: Bool = false
     var targetAppBundle: ALTApplication?
 

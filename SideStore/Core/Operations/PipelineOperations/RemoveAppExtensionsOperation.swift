@@ -79,7 +79,14 @@ final class RemoveAppExtensionsOperation: BasePipelineOperation<InstallAppOperat
         
         let handler = self.context.handler.extensionRemovalHandler
         let decision: ExtensionRemovalDecision
-        if let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {
+        if context.isOTACachedResign {
+            // Reuse this installation's selection, even if the global preset has changed.
+            let kept = context.otaExtensions.keys
+            let removed = targetAppBundle.appExtensions.filter { !kept.contains($0.bundleIdentifier) }
+            guard targetAppBundle.appExtensions.count - removed.count == kept.count else { throw OTAError.changedID }
+            if kept.isEmpty { decision = .removeAll }
+            else { decision = removed.isEmpty ? .keepAll(useMainProfile: context.useMainProfile) : .removeSelected(removed) }
+        } else if let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {
             decision = preset
         } else {
             self.setProgress(50)

@@ -31,13 +31,32 @@ final class PatchInfoPlistOperation: BasePipelineOperation<InstallAppOperationCo
             if self.context.customInfoPlistByBundleID[bundle.bundleIdentifier] == nil {
                 if let plistURL = installedEntity?.customInfoPlistURL,
                    let customParser = try? InfoPlistParser(plistURL: plistURL) {
-                    self.context.customInfoPlistByBundleID[bundle.bundleIdentifier] = customParser.rawDictionary
+                    var cached = customParser.rawDictionary
+                    if context.isOTACachedResign {
+                        // Cached plists contain the *signed* IDs. Keep original IDs until
+                        // profile resolution, especially for team-suffixed widget extensions.
+                        cached["CFBundleIdentifier"] = bundle.bundleIdentifier
+                        if let types = cached[Bundle.Info.exportedUTIs] as? [[String: any Sendable]] {
+                            cached[Bundle.Info.exportedUTIs] = types.filter {
+                                !((($0["UTTypeIdentifier"] as? String) ?? "").hasPrefix("io.sidestore.Installed."))
+                            }
+                        }
+                    }
+                    self.context.customInfoPlistByBundleID[bundle.bundleIdentifier] = cached
                 }
             }
             
             if self.context.customEntitlementsByBundleID[bundle.bundleIdentifier] == nil {
                 if let customEntitlements = installedEntity?.customEntitlements {
-                    self.context.customEntitlementsByBundleID[bundle.bundleIdentifier] = customEntitlements
+                    // CacheResignedMetadataOperation also writes the whole profile here
+                    // when no overrides exist. Recreate those capabilities from the original
+                    // executable, not from a previous year's provisioning profile.
+                    let fromProfile = context.isOTACachedResign && installedEntity?.customProvisioningProfile.map {
+                        (customEntitlements as NSDictionary).isEqual(to: $0.entitlements)
+                    } == true
+                    if !fromProfile {
+                        self.context.customEntitlementsByBundleID[bundle.bundleIdentifier] = customEntitlements
+                    }
                 }
             }
 
@@ -63,7 +82,7 @@ final class PatchInfoPlistOperation: BasePipelineOperation<InstallAppOperationCo
 
             // 3. Register custom entitlements if available
             if let customEntitlements = self.context.customEntitlementsByBundleID[bundle.bundleIdentifier] {
-                if !bundle.isExtension {
+                if !bundle.isExtension && !context.isOTACachedResign {
                     for (key, value) in customEntitlements {
                         self.context.additionalEntitlements[ALTEntitlement(key)] = value
                     }
@@ -75,7 +94,10 @@ final class PatchInfoPlistOperation: BasePipelineOperation<InstallAppOperationCo
     
     private func installedEntity(for bundle: ALTApplication) -> (any InstalledAppProtocol)? {
         if bundle.isExtension {
-            return self.context.installedApp?.appExtensions.first(where: { $0.bundleIdentifier == bundle.bundleIdentifier })
+            let signed = context.otaExtensions[bundle.bundleIdentifier]
+            return context.installedApp?.appExtensions.first {
+                $0.bundleIdentifier == bundle.bundleIdentifier || $0.resignedBundleIdentifier == signed
+            }
         }
         return self.context.installedApp
     }

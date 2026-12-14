@@ -68,6 +68,7 @@ class MyAppsViewController: UICollectionViewController
     
     // Cache
     private var cachedUpdateSizes = [String: CGSize]()
+    private var lastRowWidth: CGFloat = 0
     
     private var activeTeam: ALTTeam?
     
@@ -141,7 +142,20 @@ class MyAppsViewController: UICollectionViewController
         
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.didChangeAppIcon(_:)), name: UIApplication.didChangeAppIconNotification, object: nil)
         
-        if minimuxerStatusCheckTask == nil {
+        Task { @MainActor [weak self] in
+            self?.activeTeam = try? await AuthManager.shared.getAuthenticatedTeam()
+        }
+    }
+
+    override func viewIsAppearing(_ animated: Bool)
+    {
+        super.viewIsAppearing(animated)
+        if InstallationMethod.current == .ota {
+            minimuxerStatusCheckTask?.cancel()
+            minimuxerStatusCheckTask = nil
+            statusDotView?.removeFromSuperview()
+            statusDotView = nil
+        } else if minimuxerStatusCheckTask == nil {
             minimuxerStatusCheckTask = Task {
                 let status = await isMinimuxerReady()
                 updateStatusDot(isReady: status.isSuccess)
@@ -152,15 +166,6 @@ class MyAppsViewController: UICollectionViewController
                 }
             }
         }
-        
-        Task { @MainActor [weak self] in
-            self?.activeTeam = try? await AuthManager.shared.getAuthenticatedTeam()
-        }
-    }
-    
-    override func viewIsAppearing(_ animated: Bool)
-    {
-        super.viewIsAppearing(animated)
         
         Task { @MainActor [weak self] in
             guard let self = self else { return }
@@ -184,6 +189,7 @@ class MyAppsViewController: UICollectionViewController
     override func viewDidLayoutSubviews()
     {
         super.viewDidLayoutSubviews()
+        if collectionView.updateRowWidth(&lastRowWidth) { cachedUpdateSizes.removeAll() }
     }
 
     override func viewDidAppear(_ animated: Bool)
@@ -341,8 +347,8 @@ private extension MyAppsViewController
         dynamicDataSource.cellIdentifierHandler = { _ in "NoUpdatesCell" }
         dynamicDataSource.dynamicCellConfigurationHandler = { (cell, indexPath) in
             let cell = cell as! NoUpdatesCollectionViewCell
-            cell.layoutMargins.left = self.view.layoutMargins.left
-            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.layoutMargins.left = self.collectionView.rowMargins.left
+            cell.layoutMargins.right = self.collectionView.rowMargins.right
             
             cell.blurView.layer.cornerRadius = 20
             cell.blurView.layer.masksToBounds = true
@@ -380,8 +386,8 @@ private extension MyAppsViewController
             guard let app = installedApp.storeApp, let latestSupportedVersion = app.latestSupportedVersion else { return }
             
             let cell = cell as! UpdateCollectionViewCell
-            cell.layoutMargins.left = self.view.layoutMargins.left
-            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.layoutMargins.left = self.collectionView.rowMargins.left
+            cell.layoutMargins.right = self.collectionView.rowMargins.right
             
             cell.tintColor = app.tintColor ?? .altPrimary
             cell.versionDescriptionTextView.maximumNumberOfLines = 3
@@ -473,8 +479,8 @@ private extension MyAppsViewController
             let tintColor = installedApp.storeApp?.tintColor ?? .altPrimary
             
             let cell = cell as! InstalledAppCollectionViewCell
-            cell.layoutMargins.left = self.view.layoutMargins.left
-            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.layoutMargins.left = self.collectionView.rowMargins.left
+            cell.layoutMargins.right = self.collectionView.rowMargins.right
             cell.tintColor = tintColor
             
             cell.deactivateBadge?.isHidden = false
@@ -565,8 +571,8 @@ private extension MyAppsViewController
             let tintColor = installedApp.storeApp?.tintColor ?? .altPrimary
             
             let cell = cell as! InstalledAppCollectionViewCell
-            cell.layoutMargins.left = self.view.layoutMargins.left
-            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.layoutMargins.left = self.collectionView.rowMargins.left
+            cell.layoutMargins.right = self.collectionView.rowMargins.right
             cell.tintColor = UIColor.gray
             
             if cell.bundleIdentifier != installedApp.bundleIdentifier
@@ -1963,8 +1969,8 @@ extension MyAppsViewController
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "ActiveAppsHeader", for: indexPath) as! InstalledAppsCollectionHeaderView
             
             UIView.performWithoutAnimation {
-                headerView.layoutMargins.left = self.view.layoutMargins.left
-                headerView.layoutMargins.right = self.view.layoutMargins.right
+                headerView.layoutMargins.left = self.collectionView.rowMargins.left
+                headerView.layoutMargins.right = self.collectionView.rowMargins.right
                 
                 if UserDefaults.standard.activeAppsLimit == nil || UserDefaults.standard.isAppLimitDisabled
                 {
@@ -2001,8 +2007,8 @@ extension MyAppsViewController
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "InactiveAppsHeader", for: indexPath) as! InstalledAppsCollectionHeaderView
             
             UIView.performWithoutAnimation {
-                headerView.layoutMargins.left = self.view.layoutMargins.left
-                headerView.layoutMargins.right = self.view.layoutMargins.right
+                headerView.layoutMargins.left = self.collectionView.rowMargins.left
+                headerView.layoutMargins.right = self.collectionView.rowMargins.right
                 
                 headerView.textLabel.text = NSLocalizedString("Inactive", comment: "")
                 headerView.button.setTitle(nil, for: .normal)
@@ -2414,7 +2420,7 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
         switch section
         {
         case .noUpdates:
-            let size = CGSize(width: collectionView.bounds.width, height: 44)
+            let size = CGSize(width: collectionView.rowWidth, height: 44)
             return size
             
         case .updates:
@@ -2426,11 +2432,11 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
             }
             
             // Manually change cell's width to prevent conflicting with UIView-Encapsulated-Layout-Width constraints.
-            self.prototypeUpdateCell.frame.size.width = collectionView.bounds.width
+            self.prototypeUpdateCell.frame.size.width = collectionView.rowWidth
             
             self.dataSource.cellConfigurationHandler(self.prototypeUpdateCell, item, indexPath)
             
-            let size = self.prototypeUpdateCell.systemLayoutSizeFitting(CGSize(width: collectionView.frame.width, height: UIView.layoutFittingCompressedSize.height),
+            let size = self.prototypeUpdateCell.systemLayoutSizeFitting(CGSize(width: collectionView.rowWidth, height: UIView.layoutFittingCompressedSize.height),
                                                                         withHorizontalFittingPriority: .required, // Width is fixed
                                                                         verticalFittingPriority: .fittingSizeLevel) // Height can be as large as needed
             
@@ -2438,7 +2444,7 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
             return size
             
         case .activeApps, .inactiveApps:
-            return CGSize(width: collectionView.bounds.width, height: 88)
+            return CGSize(width: collectionView.rowWidth, height: 88)
         }
     }
     
@@ -2450,11 +2456,11 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
         case .noUpdates: return .zero
         case .updates:
             let height: CGFloat = (self.updatesDataSource.fetchedResultsController.fetchedObjects?.count ?? 0 > maximumCollapsedUpdatesCount) ? 26 : 0
-            return CGSize(width: collectionView.bounds.width, height: height)
+            return CGSize(width: collectionView.rowWidth, height: height)
             
-        case .activeApps: return CGSize(width: collectionView.bounds.width, height: 29)
+        case .activeApps: return CGSize(width: collectionView.rowWidth, height: 29)
         case .inactiveApps where self.inactiveAppsDataSource.itemCount == 0: return .zero
-        case .inactiveApps: return CGSize(width: collectionView.bounds.width, height: 29)
+        case .inactiveApps: return CGSize(width: collectionView.rowWidth, height: 29)
         }
     }
     
@@ -2469,14 +2475,14 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
             // let indexPath = IndexPath(row: 0, section: section.rawValue)
             // let footerView = self.collectionView(collectionView, viewForSupplementaryElementOfKind: UICollectionView.elementKindSectionFooter, at: indexPath) as! InstalledAppsCollectionFooterView
                         
-            // let size = footerView.systemLayoutSizeFitting(CGSize(width: collectionView.frame.width, height: UIView.layoutFittingExpandedSize.height),
+            // let size = footerView.systemLayoutSizeFitting(CGSize(width: collectionView.rowWidth, height: UIView.layoutFittingExpandedSize.height),
             //                                               withHorizontalFittingPriority: .required,
             //                                               verticalFittingPriority: .fittingSizeLevel)
             // return size
 
             // NOTE: double dequeue of cell has been discontinued
             // TODO: Using harcoded value until this is fixed
-            return CGSize(width: collectionView.bounds.width, height: 60.5)
+            return CGSize(width: collectionView.rowWidth, height: 60.5)
         }
         
         switch section

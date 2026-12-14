@@ -21,6 +21,10 @@ final class IntentHandler: NSObject, RefreshAllIntentHandling
     
     func confirm(intent: RefreshAllIntent, completion: @escaping (RefreshAllIntentResponse) -> Void)
     {
+        guard InstallationMethod.current == .pairing else {
+            completion(RefreshAllIntentResponse.failure(localizedDescription: OTAError.foreground.localizedDescription))
+            return
+        }
         // Refreshing apps usually, but not always, completes within alotted time.
         // As a workaround, we'll start refreshing apps in confirm() so we can
         // take advantage of some extra time before starting handle() timeout timer.
@@ -64,6 +68,10 @@ final class IntentHandler: NSObject, RefreshAllIntentHandling
     
     func handle(intent: RefreshAllIntent, completion: @escaping (RefreshAllIntentResponse) -> Void)
     {
+        guard InstallationMethod.current == .pairing else {
+            completion(RefreshAllIntentResponse.failure(localizedDescription: OTAError.foreground.localizedDescription))
+            return
+        }
         self.completionHandlers[intent] = { (response) in
             // Ignore .ready response from confirm() timeout.
             guard response.code != .ready else { return }

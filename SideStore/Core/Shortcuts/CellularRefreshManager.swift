@@ -31,7 +31,7 @@ public final class CellularRefreshManager: @unchecked Sendable {
     }
 
     public var isEnabled: Bool {
-        return UserDefaults.standard.isCellularRefreshEnabled
+        return InstallationMethod.current == .pairing && UserDefaults.standard.isCellularRefreshEnabled
     }
 
     public var isCellularMode: Bool {

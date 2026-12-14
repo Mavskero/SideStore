@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		ABBB2812302DA84D0010213C /* SwiftASN1 in Frameworks */ = {isa = PBXBuildFile; productRef = ABBB2812302DA84D0010213B /* SwiftASN1 */; };
+		ABBB2812302DA84D0010203C /* X509 in Frameworks */ = {isa = PBXBuildFile; productRef = ABBB2812302DA84D0010203B /* X509 */; };
 		A84596F62F7DC4C90000B8CD /* SideStore.conf in Resources */ = {isa = PBXBuildFile; fileRef = A84596F52F7DC4C90000B8CD /* SideStore.conf */; };
 		A87939D3303A89CA004D9227 /* Minimuxer in Frameworks */ = {isa = PBXBuildFile; productRef = A87939D2303A89CA004D9227 /* Minimuxer */; };
 		A8C37029302DA7F30010213A /* MarkdownKit in Frameworks */ = {isa = PBXBuildFile; platformFilter = ios; productRef = A8C37028302DA7F30010213A /* MarkdownKit */; };
@@ -254,6 +256,8 @@
 				A8C3702C302DA80D0010213A /* KeychainAccess in Frameworks */,
 				A8C3702F302DA82A0010213A /* Nuke in Frameworks */,
 				A8C37035302DA84D0010213A /* Starscream in Frameworks */,
+				ABBB2812302DA84D0010213C /* SwiftASN1 in Frameworks */,
+				ABBB2812302DA84D0010203C /* X509 in Frameworks */,
 				A8C37039302DA8D90010213A /* SemanticVersion in Frameworks */,
 				A87939D3303A89CA004D9227 /* Minimuxer in Frameworks */,
 			);
@@ -373,6 +377,8 @@
 				A8C3702B302DA80D0010213A /* KeychainAccess */,
 				A8C3702E302DA82A0010213A /* Nuke */,
 				A8C37034302DA84D0010213A /* Starscream */,
+				ABBB2812302DA84D0010213B /* SwiftASN1 */,
+				ABBB2812302DA84D0010203B /* X509 */,
 				A8C37038302DA8D90010213A /* SemanticVersion */,
 				A87939D2303A89CA004D9227 /* Minimuxer */,
 				A8F5E9AE30422E3600DBD7E1 /* SideSign */,
@@ -428,6 +434,8 @@
 				A8C3702A302DA80D0010213A /* XCRemoteSwiftPackageReference "KeychainAccess" */,
 				A8C3702D302DA82A0010213A /* XCRemoteSwiftPackageReference "Nuke" */,
 				A8C37033302DA84D0010213A /* XCRemoteSwiftPackageReference "Starscream" */,
+				ABBB2812302DA84D0010213A /* XCRemoteSwiftPackageReference "swift-asn1" */,
+				ABBB2812302DA84D0010203A /* XCRemoteSwiftPackageReference "swift-certificates" */,
 				A8C37037302DA8D90010213A /* XCRemoteSwiftPackageReference "SemanticVersion" */,
 				A87939D1303A89C9004D9227 /* XCLocalSwiftPackageReference "Dependencies/minimuxer" */,
 				A8E8DEA43059BC8800F69B47 /* XCRemoteSwiftPackageReference "CodeSignKit" */,
@@ -961,6 +969,22 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		ABBB2812302DA84D0010213A /* XCRemoteSwiftPackageReference "swift-asn1" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-asn1.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.6.0;
+			};
+		};
+		ABBB2812302DA84D0010203A /* XCRemoteSwiftPackageReference "swift-certificates" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-certificates.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.22.0;
+			};
+		};
 		A8C37027302DA7F30010213A /* XCRemoteSwiftPackageReference "MarkdownKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/bmoliveira/MarkdownKit.git";
@@ -1012,6 +1036,16 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		ABBB2812302DA84D0010213B /* SwiftASN1 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ABBB2812302DA84D0010213A /* XCRemoteSwiftPackageReference "swift-asn1" */;
+			productName = SwiftASN1;
+		};
+		ABBB2812302DA84D0010203B /* X509 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ABBB2812302DA84D0010203A /* XCRemoteSwiftPackageReference "swift-certificates" */;
+			productName = X509;
+		};
 		A87939D2303A89CA004D9227 /* Minimuxer */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Minimuxer;

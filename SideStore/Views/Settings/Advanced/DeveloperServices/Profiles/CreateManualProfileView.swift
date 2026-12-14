@@ -290,6 +290,7 @@ struct CreateManualProfileView: View {
                 }
             }
         }
+        .navigationViewStyle(.stack)
     }
 
     private func updateDefaultProfileName() {

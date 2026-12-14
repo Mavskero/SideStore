@@ -154,5 +154,6 @@ struct PrivateKeyTextInputView: View {
                 Text("Key was added to certificate \(cert.name) (SN: \(cert.serialNumber)).")
             }
         }
+        .navigationViewStyle(.stack)
     }
 }

@@ -1,5 +1,5 @@
 {
-  "originHash" : "7f482fba8fa6b0b7ca118621a37366c67b88dd615017766ff3bbb30980f2eda6",
+  "originHash" : "584480bcb2ac212a77c7cf1797e9bebbffbdca1ccfaca2a72ccd0e6b948dce74",
   "pins" : [
     {
       "identity" : "anisettekit",
@@ -98,6 +98,15 @@
       "state" : {
         "revision" : "9f542610331815e29cc3821d3b6f488db8715517",
         "version" : "1.6.0"
+      }
+    },
+    {
+      "identity" : "swift-certificates",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-certificates.git",
+      "state" : {
+        "revision" : "64101f4859486cba9480e325a1faeac9343a1300",
+        "version" : "1.22.0"
       }
     },
     {

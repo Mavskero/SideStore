@@ -37,6 +37,7 @@ final class EnableJITOperation: BaseStandaloneOperation<StandaloneOperationConte
         try await super.executePreconditionCheck(parentProgress: parentProgress)
         self.setProgress(10)
 
+        guard InstallationMethod.current == .pairing else { throw OTAError.lockdown }
         try await self.enableJIT(for: self.installedApp)
         self.setProgress(100)
         return true

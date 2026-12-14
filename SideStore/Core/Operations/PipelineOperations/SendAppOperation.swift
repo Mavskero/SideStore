@@ -27,6 +27,12 @@ final class SendAppOperation: BasePipelineOperation<InstallAppOperationContext, 
             throw OperationError.invalidParameters("SendAppOperation.main: self.resignedAppBundle is nil")
         }
 
+        if context.usesOTA {
+            guard context.ipaURL != nil else { throw OperationError.invalidParameters("Missing signed IPA") }
+            setProgress(100)
+            return resignedAppBundle
+        }
+
         let bundleIdentifier = self.context.targetBundleIdentifier
         let appURL = resignedAppBundle.fileURL
         verboseLog("[SendAppOperation] AFC App Bundle `fileURL`: \(appURL.absoluteString)")

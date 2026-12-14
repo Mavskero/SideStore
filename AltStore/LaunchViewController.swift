@@ -225,7 +225,7 @@ final class LaunchViewController: UIViewController {
             
             Task.detached { @MainActor [weak self] in
                 guard let self = self else { return }
-                if AppBootManager.shared.needsPairingPrompt {
+                if InstallationMethod.current == .pairing && AppBootManager.shared.needsPairingPrompt {
                     await AppBootManager.shared.promptForPairing(on: self)
                 }
                 

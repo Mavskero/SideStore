@@ -99,6 +99,13 @@ public extension Bundle
     // @livecontainer
     @objc dynamic var altstoreAppGroup: String? {
         let appGroup = self.appGroups.first { $0.contains(Bundle.baseAltStoreAppGroupID) }
+        #if targetEnvironment(simulator)
+        // Simulator puts entitlements in __TEXT,__entitlements instead of the code signature.
+        if appGroup == nil, let id = bundleIdentifier, id.hasPrefix(Bundle.Info.appbundleIdentifier) {
+            let group = "group." + id
+            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil { return group }
+        }
+        #endif
         return appGroup
     }
     

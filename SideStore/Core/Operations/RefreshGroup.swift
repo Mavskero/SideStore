@@ -16,6 +16,8 @@ final class RefreshGroup: NSObject
     let sharedContext: SharedPipelineContext
     let progress = Progress.discreteProgress(totalUnitCount: 100)
     var error: Error?
+    // Snapshot once so changing Settings cannot switch transports in the middle of a batch.
+    let usesOTA = InstallationMethod.current == .ota
     var isCellularRefreshGroup: Bool = false
     let operationStartTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
     
