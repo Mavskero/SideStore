@@ -16,9 +16,15 @@ extension UICollectionView {
         return margins
     }
 
+    // Sizing prototypes have no window, so they don't inherit the rail inset.
+    // Measure text at the on-screen content width but return the full row width.
+    var readableRowWidth: CGFloat {
+        max(1, bounds.width - max(safeAreaInsets.left, adjustedContentInset.left)
+            - max(safeAreaInsets.right, adjustedContentInset.right))
+    }
+
     func updateRowWidth(_ previous: inout CGFloat) -> Bool {
-        let width = bounds.width - max(safeAreaInsets.left, adjustedContentInset.left)
-            - max(safeAreaInsets.right, adjustedContentInset.right)
+        let width = readableRowWidth
         guard width > 1, abs(previous - width) > 0.5 else { return false }
         previous = width
         collectionViewLayout.invalidateLayout()

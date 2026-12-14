@@ -2432,14 +2432,15 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
             }
             
             // Manually change cell's width to prevent conflicting with UIView-Encapsulated-Layout-Width constraints.
-            self.prototypeUpdateCell.frame.size.width = collectionView.rowWidth
+            self.prototypeUpdateCell.frame.size.width = collectionView.readableRowWidth
             
             self.dataSource.cellConfigurationHandler(self.prototypeUpdateCell, item, indexPath)
             
-            let size = self.prototypeUpdateCell.systemLayoutSizeFitting(CGSize(width: collectionView.rowWidth, height: UIView.layoutFittingCompressedSize.height),
+            let measured = self.prototypeUpdateCell.systemLayoutSizeFitting(CGSize(width: collectionView.readableRowWidth, height: UIView.layoutFittingCompressedSize.height),
                                                                         withHorizontalFittingPriority: .required, // Width is fixed
                                                                         verticalFittingPriority: .fittingSizeLevel) // Height can be as large as needed
             
+            let size = CGSize(width: collectionView.rowWidth, height: measured.height)
             self.cachedUpdateSizes[item.bundleIdentifier] = size
             return size
             
