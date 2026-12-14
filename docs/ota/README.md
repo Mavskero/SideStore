@@ -15,6 +15,10 @@
 
 保持 SideStore 在前台，按 iOS 弹窗逐项确认。取消系统弹窗后，可以点 SideStore 的等待提示结束本批操作。下载期间切到后台可能让系统暂停本机服务。如果超时，请检查主屏幕和 App 版本，再重试。SideStore 最后更新，完成后重新打开它，让它核对并保存自身记录。
 
+iOS 27 的安装服务不接受 127.0.0.1 或 localhost 上的安装清单（日志为 `The manifest URL isn't external`，弹窗「无法连接127.0.0.1」）。因此 SideStore 用公网 DNS 解析到 127.0.0.1 的域名 `127-0-0-1.sslip.io` 提供清单和 IPA，本机证书同时包含 `lvh.me`、`localtest.me` 备用。0.7.0-mav.3 生成的证书只含 127.0.0.1，升级后需重新下载并信任一次新证书，旧的 `SideStore OTA` 描述文件可以删除。
+
+使用 Stash、Clash 等代理时，这个域名必须直连，代理会把它解析回本机。fake-ip 模式下可添加规则 `DOMAIN-SUFFIX,sslip.io,DIRECT`（或把它加入 fake-ip-filter），否则代理服务器会去连它自己的 127.0.0.1，系统同样提示无法连接。
+
 OTA 不执行后台或快捷指令刷新。需要后台刷新、JIT、备份、移除等操作时，在同一页切换到「配对／VPN」，确认配对文件有效并连接本地 VPN。遇到系统拒绝本机清单或无法确认安装完成的情况，也可以用这个方式重试。
 
 ## 每年续签
@@ -29,6 +33,6 @@ OTA 不执行后台或快捷指令刷新。需要后台刷新、JIT、备份、�
 
 安装仍由 SideStore 和 SideSign 生成已签名的 IPA。OTA 刷新从原有缓存重新签名，保留已选的扩展。安装前核对标识符，取消或无法确认时停止队列。若原始缓存已被清理，使用原软件源或原 IPA 原地更新。
 
-本机用 Apple Swift Certificates 生成独立的 P-256 根和服务器密钥。根私钥只在生成时使用，预签五张有效期重叠、仅含 127.0.0.1 的服务器证书。服务器私钥保存在不可迁移的钥匙串项目中。临时 HTTP 端口只提供含公开根证书的配置文件。安装另开随机路径和端口的 HTTPS 服务，仅绑定 127.0.0.1，提供 XML 清单和支持分段下载的 IPA。不会将清单或安装包发给外部清单服务。设计参考 [Feather 的 ServerInstaller](https://github.com/khcrysalis/Feather/tree/main/Feather/Backend/Server)。
+本机用 Apple Swift Certificates 生成独立的 P-256 根和服务器密钥。根私钥只在生成时使用，预签五张有效期重叠的服务器证书，只含 127.0.0.1 和上述三个解析到本机的域名。服务器私钥保存在不可迁移的钥匙串项目中。临时 HTTP 端口只提供含公开根证书的配置文件。安装另开随机路径和端口的 HTTPS 服务，仅绑定 127.0.0.1，提供 XML 清单和支持分段下载的 IPA。不会将清单或安装包发给外部清单服务。设计参考 [Feather 的 ServerInstaller](https://github.com/khcrysalis/Feather/tree/main/Feather/Backend/Server)。
 
 系统接受 `itms-services` URL 和读完 IPA 都不足以确认成功。SideStore 还检查应用导出的 UTI、LaunchServices 登记的安装路径或构建号变化及占位状态，等记录稳定并回到前台才保存。系统若限制读取这些信息，可能出现实际已安装但 SideStore 无法确认的情况。自更新通过共享容器暂存记录，下次启动核对路径、版本、构建号和描述文件 UUID。模拟器能检查 TLS、传输和测试 App 的覆盖登记，完整安装、同版续签和自更新仍需在真机上验证。

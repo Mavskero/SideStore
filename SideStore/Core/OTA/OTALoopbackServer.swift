@@ -104,12 +104,14 @@ final class OTALoopbackServer: @unchecked Sendable {
             switch change {
             case .ready:
                 guard let port = self.listener.port else { self.state.failed = true; return }
-                let scheme: String
+                // Safari takes the bootstrap profile from 127.0.0.1. appstored only takes
+                // manifests from a public name, which resolves back to this listener.
+                let origin: String
                 switch self.content {
-                case .certificate: scheme = "http"
-                case .package: scheme = "https"
+                case .certificate: origin = "http://127.0.0.1"
+                case .package: origin = "https://" + OTAIdentity.host
                 }
-                self.base = URL(string: "\(scheme)://127.0.0.1:\(port.rawValue)\(self.token)")
+                self.base = URL(string: "\(origin):\(port.rawValue)\(self.token)")
             case .failed, .cancelled: self.state.failed = true
             default: break
             }

@@ -33,9 +33,20 @@ struct OTAIdentity: Codable, Sendable {
     private let start: Date
 
     // Each leaf is valid for less than a year. Pre-issue overlapping replacements with
-    // the same loopback-only SAN, then discard the issuer key forever.
+    // the same loopback-only SANs, then discard the issuer key forever.
     private static let interval = 350.0 * 86400
     private static let lifetime = 365.0 * 86400
+
+    // iOS 27 appstored rejects itms-services manifests on 127.0.0.1 or localhost
+    // ("The manifest URL isn't external", ASDErrorDomain 850). It accepts a public
+    // name, so serve under names whose public DNS answer is 127.0.0.1. The first is
+    // used; the others are already in the SANs so a later switch needs no re-trust.
+    // A wrong DNS answer only fails TLS: no one else holds a leaf from this root.
+    static let hostNames = ["127-0-0-1.sslip.io", "lvh.me", "localtest.me"]
+    static var host: String {
+        let chosen = UserDefaults.standard.string(forKey: "installation.ota.host") ?? ""
+        return hostNames.contains(chosen) ? chosen : hostNames[0]
+    }
 
     private static func generate() throws -> Self {
         let issuer = P256.Signing.PrivateKey()
@@ -64,13 +75,14 @@ struct OTAIdentity: Codable, Sendable {
             let cert = try Certificate(
                 version: .v3, serialNumber: .init(), publicKey: .init(server.publicKey),
                 notValidBefore: from, notValidAfter: from.addingTimeInterval(lifetime),
-                issuer: subject, subject: DistinguishedName { CommonName("127.0.0.1") },
+                issuer: subject, subject: DistinguishedName { CommonName(hostNames[0]) },
                 signatureAlgorithm: .ecdsaWithSHA256,
                 extensions: Certificate.Extensions {
                     Critical(BasicConstraints.notCertificateAuthority)
                     Critical(KeyUsage(digitalSignature: true))
                     try ExtendedKeyUsage([.serverAuth])
-                    SubjectAlternativeNames([.ipAddress(ASN1OctetString(contentBytes: [127, 0, 0, 1]))])
+                    SubjectAlternativeNames(hostNames.map { GeneralName.dnsName($0) }
+                        + [.ipAddress(ASN1OctetString(contentBytes: [127, 0, 0, 1]))])
                     AuthorityKeyIdentifier(keyIdentifier: keyID.keyIdentifier)
                 }, issuerPrivateKey: .init(issuer)
             )
@@ -84,7 +96,8 @@ struct OTAIdentity: Codable, Sendable {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "SideStore.OTA.loopback",
-            kSecAttrAccount as String: "identity-v1"
+            // v1 leaves only carried 127.0.0.1, which iOS 27 refuses for manifests.
+            kSecAttrAccount as String: "identity-v2"
         ]
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &result)
@@ -115,7 +128,7 @@ struct OTAIdentity: Codable, Sendable {
         guard leaves.indices.contains(index),
               let cert = SecCertificateCreateWithData(nil, leaves[index] as CFData),
               let ca = SecCertificateCreateWithData(nil, root as CFData),
-              SecTrustCreateWithCertificates([cert, ca] as CFArray, SecPolicyCreateSSL(true, "127.0.0.1" as CFString), &trust) == errSecSuccess,
+              SecTrustCreateWithCertificates([cert, ca] as CFArray, SecPolicyCreateSSL(true, Self.host as CFString), &trust) == errSecSuccess,
               let trust, SecTrustEvaluateWithError(trust, nil) else { throw OTAError.setup }
         let attributes: [String: Any] = [
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
