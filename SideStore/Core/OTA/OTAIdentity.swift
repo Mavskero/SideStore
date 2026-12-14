@@ -6,7 +6,7 @@ import SwiftASN1
 import X509
 
 enum OTAError: LocalizedError {
-    case setup, deviceUnknown, keychain(OSStatus), listener, foreground, rejected, unconfirmed, lockdown, changedID, missingCache
+    case setup, deviceUnknown, keychain(OSStatus), listener, foreground, rejected, unconfirmed, lockdown, changedID, missingCache, wildcardUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -20,6 +20,7 @@ enum OTAError: LocalizedError {
         case .lockdown: return "此操作需要设备配对。请在设置 → 安装与屏幕切换到配对／VPN，连接本地 VPN 并确认配对文件有效。"
         case .changedID: return "重签后的标识符与已安装 App 不同，已停止 OTA。请检查团队、证书和通配符描述文件。"
         case .missingCache: return "缺少重签所需的原始 App 缓存，请从原软件源或原 IPA 原地更新。"
+        case .wildcardUnavailable: return "这个 App 使用通配符描述文件保留原 Bundle ID，但找不到可用的通配符描述文件（已过期、缺少私钥或不含本机）。请在 Settings → Advanced → Profiles Management 导入同团队的新通配符描述文件后再刷新。"
         }
     }
 }

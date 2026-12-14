@@ -189,6 +189,31 @@ public final class ProfileManager: @unchecked Sendable {
         return getMatchingCertificate(for: profile) != nil && profile.expirationDate > Date()
     }
 
+    /// Yearly renewal for apps signed with a wildcard profile (original bundle IDs):
+    /// returns the signable wildcard profile from the same team that covers
+    /// `bundleIdentifier` and this device and expires last, but only when it outlives
+    /// `current`. Explicit profiles are never replaced. Needs proper testing on device.
+    public func newerWildcardProfile(for bundleIdentifier: String, replacing current: ALTProvisioningProfile) -> ALTProvisioningProfile? {
+        guard current.isWildcard else { return nil }
+        let udid = Keychain.shared.deviceUDID?.lowercased()
+        let currentDevices = Set(current.deviceIDs.map { $0.lowercased() })
+        return getAllLocalProfiles()
+            .filter { candidate in
+                guard candidate.uuid != current.uuid,
+                      candidate.isWildcard,
+                      !candidate.isFreeProvisioningProfile,
+                      candidate.teamIdentifier == current.teamIdentifier,
+                      candidate.expirationDate > current.expirationDate,
+                      candidate.matches(bundleIdentifier: bundleIdentifier),
+                      isProfileReadyToSign(candidate)
+                else { return false }
+                let devices = Set(candidate.deviceIDs.map { $0.lowercased() })
+                if let udid, !udid.isEmpty { return devices.contains(udid) }
+                return !devices.isDisjoint(with: currentDevices)
+            }
+            .max { $0.expirationDate < $1.expirationDate }
+    }
+
     public func getAssignedProfile(for bundleIdentifier: String) -> ALTProvisioningProfile? {
         guard let uuidString = getAssignedProfilesDict()[bundleIdentifier],
               let uuid = UUID(uuidString: uuidString) else {

@@ -21,7 +21,7 @@ OTA 不执行后台或快捷指令刷新。需要后台刷新、JIT、备份、�
 
 在开发证书或描述文件到期前，续费原开发者团队，确保 SideStore 有匹配且带私钥的开发证书。先确认 SideStore 自身还有足够有效期。
 
-- **通配符应用**。为同一团队、设备和新证书重新生成通配符开发描述文件。用 Settings → Advanced → Profiles Management 导入，再在 My Apps 长按对应应用，选 Provisioning Profile → Change Provisioning Profile，选中新文件并确认 Set & Resign。每个使用原始 Bundle ID 的应用都要重新关联。
+- **通配符应用**（YouTube、X、TikTok 等保留原 Bundle ID 的 App）。为同一团队、设备和新证书重新生成通配符开发描述文件，用 Settings → Advanced → Profiles Management 导入，然后直接点「全部刷新」。刷新时 SideStore 会自动改用同团队、包含本机、带私钥且到期更晚的通配符描述文件，安装成功后记为该 App 的新描述文件，不用逐个长按重新关联。本次手动指定的描述文件始终优先。旧描述文件删掉也没关系，SideStore 会用 App 缓存里的那份判断它原来走的是通配符；如果找不到任何可用的通配符描述文件，会报错停止，不会退回 Apple ID 流程去加团队后缀（那会装成另一个 App，数据带不过去）。
 - **Apple ID 托管应用**。继续使用自动管理，保留各扩展和 App Groups，直接前台刷新。不要给这类应用套用通配符描述文件。
 - **本机 HTTPS 证书**。与开发签名独立，正常每年续签无需重新信任。刷新后核对有效期、原有数据和小组件。
 
