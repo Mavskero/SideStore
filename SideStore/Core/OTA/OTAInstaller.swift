@@ -15,17 +15,28 @@ enum InstallationMethod: String {
 }
 
 // The app-specific UTI is already exported by ResignAppOperation. The declaring
-// bundle's container changes even on a refresh of the exact same version.
-struct OTARegistration: Equatable {
+// bundle's container changes even on a refresh of the exact same version, but iOS 27
+// does not always show a third-party process the new path, and fork updates often keep
+// the build number. LaunchServices bumps its registration stamp on every install, so
+// compare that too. Needs proper testing on device across iOS versions.
+struct OTARegistration: Equatable, CustomStringConvertible {
     var path: String?
     var build: String?
+    var short: String?
+    var stamp: String?
     var declared: Bool
     var placeholder: Bool
 
+    var description: String {
+        "path=\(path ?? "-") build=\(build ?? "-") short=\(short ?? "-") stamp=\(stamp ?? "-") declared=\(declared) placeholder=\(placeholder)"
+    }
+
     func confirmsReplacement(of old: Self, expectedBuild: String, existing: Bool) -> Bool {
         guard !placeholder, declared, build == nil || build == expectedBuild else { return false }
-        if let path, let previous = old.path { return path != previous }
+        if let path, let previous = old.path, path != previous { return true }
+        if let stamp, let previous = old.stamp, stamp != previous { return true }
         if let build, let previous = old.build, build != previous { return true }
+        if let short, let previous = old.short, short != previous { return true }
         return !existing && !old.declared && old.path == nil
     }
 
@@ -43,8 +54,12 @@ struct OTARegistration: Equatable {
             guard let proxy, proxy.responds(to: NSSelectorFromString(key)) else { return nil }
             return proxy.value(forKey: key)
         }
+        let stamp = ["sequenceNumber", "registeredDate", "bundleModTime", "cacheGUID"]
+            .compactMap { key in field(key).map { "\(key):\($0)" } }
         return Self(path: (field("bundleURL") as? URL ?? url)?.standardizedFileURL.path,
                     build: field("bundleVersion") as? String,
+                    short: field("shortVersionString") as? String,
+                    stamp: stamp.isEmpty ? nil : stamp.joined(separator: ","),
                     declared: UTType(uti)?.isDeclared == true,
                     placeholder: field("isPlaceholder") as? Bool ?? false)
     }
@@ -79,6 +94,7 @@ enum OTAInstaller {
         if progress.isCancelled { throw CancellationError() }
         guard UIApplication.shared.applicationState == .active else { throw OTAError.foreground }
         let before = OTARegistration.read(package.bundleID)
+        debugLog("[OTAInstaller] \(package.bundleID) before: \(before)")
         guard let escaped = manifest.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
               let link = URL(string: "itms-services://?action=download-manifest&url=" + escaped),
               await UIApplication.shared.open(link) else { throw OTAError.rejected }
@@ -90,6 +106,7 @@ enum OTAInstaller {
         var cancelNotice: ToastView?
         defer { cancelNotice?.dismiss() }
         var confirmed: OTARegistration?
+        var lastLogged: OTARegistration?
         var confirmationTime: Date?
         while true {
             try Task.checkCancellation()
@@ -126,6 +143,10 @@ enum OTAInstaller {
                     }
                 } else {
                     let record = OTARegistration.read(package.bundleID)
+                    if record != lastLogged {
+                        debugLog("[OTAInstaller] \(package.bundleID) now: \(record)")
+                        lastLogged = record
+                    }
                     if record.confirmsReplacement(of: before, expectedBuild: package.build, existing: existing) {
                         if confirmed != record { confirmed = record; confirmationTime = now }
                         if active, let confirmationTime, now.timeIntervalSince(confirmationTime) >= 1 { return }
@@ -133,7 +154,10 @@ enum OTAInstaller {
                 }
                 // An app may sit suspended while iOS finishes. Re-check a changed
                 // registration on foregrounding before applying the timeout.
-                if active, confirmed == nil, now.timeIntervalSince(delivered) > 180 { throw OTAError.unconfirmed }
+                if active, confirmed == nil, now.timeIntervalSince(delivered) > 180 {
+                    debugLog("[OTAInstaller] \(package.bundleID) unconfirmed after delivery; last: \(lastLogged.map(String.init(describing:)) ?? "-")")
+                    throw OTAError.unconfirmed
+                }
             } else if let firstPayload {
                 if now.timeIntervalSince(firstPayload) > 600 { throw OTAError.unconfirmed }
             } else if now.timeIntervalSince(started) > (status.manifestRequested ? 120 : 35) {
